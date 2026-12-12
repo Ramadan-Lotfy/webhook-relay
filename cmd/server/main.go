@@ -11,6 +11,9 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Ramadan-Lotfy/webhook-relay/internal/api"
+	"github.com/Ramadan-Lotfy/webhook-relay/internal/store"
 )
 
 func main() {
@@ -34,28 +37,18 @@ func run(logger *slog.Logger) error {
 	}
 	defer pool.Close()
 
+	st := store.New(pool)
+
 	startupCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	if err := pool.Ping(startupCtx); err != nil {
+	if err := st.Ping(startupCtx); err != nil {
 		return err
 	}
 	logger.Info("connected to database")
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		pingCtx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-		defer cancel()
-		if err := pool.Ping(pingCtx); err != nil {
-			http.Error(w, `{"status":"db unavailable"}`, http.StatusServiceUnavailable)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"status":"ok"}`))
-	})
-
 	srv := &http.Server{
 		Addr:              ":" + port,
-		Handler:           mux,
+		Handler:           api.New(st, logger).Routes(),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
